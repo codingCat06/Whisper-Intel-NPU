@@ -37,6 +37,13 @@ def build_parser() -> argparse.ArgumentParser:
     yt.add_argument("--translate-to", default=None)
     yt.add_argument("--glossary", default=None)
 
+    fi = sub.add_parser("file")
+    _add_common_args(fi)
+    fi.add_argument("path", help="local media file (mp4, mp3, wav, …)")
+    fi.add_argument("--translate-to", default=None)
+    fi.add_argument("--glossary", default=None)
+    fi.add_argument("--output-dir", default=None, help="override output directory")
+
     return parser
 
 
@@ -74,6 +81,17 @@ def main() -> None:
         from .modes.youtube_url import run_youtube_url
 
         run_youtube_url(config, args.url, lang=config.decode.language, translate_to=args.translate_to, glossary_path=args.glossary)
+    elif args.command == "file":
+        from .modes.local_file import run_local_file
+
+        run_local_file(
+            config,
+            args.path,
+            lang=config.decode.language,
+            translate_to=args.translate_to,
+            glossary_path=args.glossary,
+            output_dir=args.output_dir,
+        )
 
 
 if __name__ == "__main__":

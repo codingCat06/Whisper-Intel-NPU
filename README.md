@@ -1,10 +1,11 @@
 # Whisper Caption (Intel NPU + OpenVINO GenAI)
 
-Local caption/transcript tool with three modes:
+Local caption/transcript tool with four modes:
 
 1. `live-mic`: real-time captions from **microphone input**.
 2. `live-system`: real-time captions from **Windows system audio input** (WASAPI loopback).
 3. `youtube-url`: offline transcript from YouTube URL.
+4. `file`: offline transcript from **local media file** (mp4, mp3, mkv, wav, …).
 
 ## Features
 
@@ -37,7 +38,7 @@ models/whisper-large-v3-turbo-fp16-ov
 ### Optional tools
 
 - `yt-dlp` (required for `youtube-url`).
-- `ffmpeg` strongly recommended for robust audio conversion to 16k mono WAV.
+- `ffmpeg` **required** for `file` mode (mp4/mp3/… → wav 변환). `youtube-url`에서도 강력 권장.
 
 ## Usage
 
@@ -86,6 +87,30 @@ outputs/<video_id>/transcript.txt
 outputs/<video_id>/transcript.srt
 ```
 
+### Local file transcript (mp4, mp3, wav, …)
+
+```powershell
+# mp4 영상 파일 전사
+python whisper_live.py file "C:\Videos\lecture.mp4" --lang ko
+
+# mp3 오디오 파일 전사
+python whisper_live.py file .\podcast.mp3 --lang en
+
+# 출력 디렉토리 지정
+python whisper_live.py file .\meeting.mp4 --lang ko --output-dir .\my_output
+```
+
+Output path:
+
+```text
+outputs/<filename_stem>/transcript.txt
+outputs/<filename_stem>/transcript.srt
+```
+
+지원 확장자: `.mp4`, `.mkv`, `.avi`, `.mov`, `.webm`, `.flv`, `.mp3`, `.m4a`, `.aac`, `.ogg`, `.flac`, `.wav`, `.wma`, `.opus`
+
+> `ffmpeg`가 설치되어 있으면 사실상 모든 오디오/비디오 포맷을 처리할 수 있습니다.
+
 `transcript.srt`를 영상 플레이어(VLC, PotPlayer 등)에서 자막으로 열면 시간 동기화된 자막으로 볼 수 있습니다.
 
 ## Option reference
@@ -127,6 +152,15 @@ outputs/<video_id>/transcript.srt
 | `--glossary` | `None` | 용어집 JSON 경로 |
 | `--translate-to` | `None` | 전사 후 대상 언어로 번역 텍스트 저장 (예: `ko`) |
 
+#### `file`
+
+| Option | Default | Description |
+|---|---|---|
+| `path` | (required) | 로컬 미디어 파일 경로 (mp4, mp3, wav, …) |
+| `--glossary` | `None` | 용어집 JSON 경로 |
+| `--translate-to` | `None` | 전사 후 대상 언어로 번역 텍스트 저장 (예: `ko`) |
+| `--output-dir` | `None` | 출력 디렉토리 직접 지정 (기본: `outputs/<파일명>/`) |
+
 ## Practical examples (자주 쓰는 옵션만)
 
 ```powershell
@@ -148,6 +182,15 @@ python whisper_live.py youtube-url "<url>" --lang en --glossary .\my_glossary.js
 
 # 6) 영어 전사 + 한국어 번역 저장
 python whisper_live.py youtube-url "<url>" --lang en --translate-to ko
+
+# 7) 로컬 mp4 파일 한국어 전사
+python whisper_live.py file .\lecture.mp4 --lang ko
+
+# 8) 로컬 파일 영어 전사 + 한국어 번역
+python whisper_live.py file .\talk.mp4 --lang en --translate-to ko
+
+# 9) 출력 디렉토리 지정
+python whisper_live.py file .\meeting.mp4 --lang ko --output-dir .\meeting_output
 ```
 
 `--translate-to ko`를 쓰면 아래 파일이 함께 생성됩니다.
@@ -159,7 +202,7 @@ outputs/<video_id>/transcript.ko.srt
 
 ## Translation pipeline
 
-`youtube-url` 모드에서 `--translate-to`를 지정하면 원문 전사 파일(`transcript.txt`)과 함께
+`youtube-url` 또는 `file` 모드에서 `--translate-to`를 지정하면 원문 전사 파일(`transcript.txt`)과 함께
 번역 파일(`transcript.<lang>.txt`)을 추가로 저장합니다.
 
 ## Pipeline details
@@ -188,15 +231,22 @@ outputs/<video_id>/transcript.ko.srt
 - 이전 stable보다 더 긴 prefix가 합의되면 stable을 확장합니다.
 - 현재 가설에서 stable 이후 suffix는 unstable로 유지합니다.
 
-### 2) YouTube pipeline (`youtube-url`)
+### 2) Offline pipeline (`youtube-url`, `file`)
 
-1. `yt-dlp`로 오디오를 다운로드합니다.
-2. 필요 시 `ffmpeg`로 16kHz mono WAV로 변환합니다.
-3. 오디오를 30초 단위 chunk로 나누어 순차 전사합니다.
-4. 각 chunk 결과에 glossary를 적용합니다.
-5. Whisper timestamp chunk(`start_ts`, `end_ts`)를 모아 `transcript.srt`를 저장합니다.
-6. chunk 텍스트들을 `merge_text_chunks()`로 이어 붙여 `transcript.txt`를 저장합니다.
-7. `--translate-to`가 있으면 chunk/segment 번역을 수행하여 `transcript.<lang>.txt`, `transcript.<lang>.srt`를 저장합니다.
+`youtube-url`과 `file` 모드는 동일한 오프라인 전사 파이프라인(`_offline_common.run_offline_pipeline`)을 공유합니다.
+차이는 오디오 소스 획득 방법뿐입니다.
+
+- `youtube-url`: `yt-dlp`로 오디오 다운로드 → 파이프라인
+- `file`: 로컬 파일 경로를 직접 전달 → 파이프라인
+
+공통 파이프라인 동작:
+
+1. 필요 시 `ffmpeg`로 16kHz mono WAV로 변환합니다.
+2. 오디오를 30초 단위 chunk로 나누어 순차 전사합니다.
+3. 각 chunk 결과에 glossary를 적용합니다.
+4. Whisper timestamp chunk(`start_ts`, `end_ts`)를 모아 `transcript.srt`를 저장합니다.
+5. chunk 텍스트들을 `merge_text_chunks()`로 이어 붙여 `transcript.txt`를 저장합니다.
+6. `--translate-to`가 있으면 chunk/segment 번역을 수행하여 `transcript.<lang>.txt`, `transcript.<lang>.srt`를 저장합니다.
 
 #### `merge_text_chunks()` overlap merge 규칙
 
@@ -214,10 +264,10 @@ outputs/<video_id>/transcript.ko.srt
 
 ### 4) Output files
 
-- 기본 전사: `outputs/<video_id>/transcript.txt`
-- 기본 자막: `outputs/<video_id>/transcript.srt`
-- 번역 전사(옵션): `outputs/<video_id>/transcript.<lang>.txt`
-- 번역 자막(옵션): `outputs/<video_id>/transcript.<lang>.srt`
+- `youtube-url`: `outputs/<video_id>/transcript.txt`, `transcript.srt`
+- `file`: `outputs/<filename_stem>/transcript.txt`, `transcript.srt` (또는 `--output-dir`로 지정)
+- 번역 전사(옵션): `transcript.<lang>.txt`
+- 번역 자막(옵션): `transcript.<lang>.srt`
 
 ### 5) 영상과 자막 동기 재생 방법
 
